@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SAT Ground Station</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<style>
+  :root{
+    --bg-deep:#0B0F14;
+    --panel:#121821;
+    --panel-2:#171F2A;
+    --line:#232E3D;
+    --amber:#FFB000;
+    --amber-dim:#8A5F00;
+    --cyan:#4FD1C5;
+    --red:#FF4C4C;
+    --text:#E8E6DE;
+    --text-muted:#7A8290;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg-deep); color:var(--text);
+    font-family:'IBM Plex Sans',sans-serif;
+    min-height:100vh;
+  }
+  .mono{font-family:'IBM Plex Mono',monospace;}
+  .display{font-family:'Space Mono',monospace; letter-spacing:0.08em;}
+
+  /* ---- Top bar ---- */
+  header{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:14px 24px; border-bottom:1px solid var(--line); background:var(--panel);
+  }
+  header h1{font-family:'Space Mono',monospace; font-size:18px; letter-spacing:0.12em; margin:0; color:var(--amber);}
+  header h1 span{color:var(--text-muted); font-weight:400;}
+  #clock{font-family:'IBM Plex Mono',monospace; font-size:13px; color:var(--text-muted);}
+  .status-dot{display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; background:var(--red); box-shadow:0 0 6px var(--red);}
+  .status-dot.ok{background:var(--cyan); box-shadow:0 0 6px var(--cyan);}
+  #conn{font-size:12px; color:var(--text-muted); display:flex; align-items:center;}
+
+  /* ---- Layout ---- */
+  .layout{display:grid; grid-template-columns:260px 1fr; gap:0; min-height:calc(100vh - 55px);}
+  aside{background:var(--panel); border-right:1px solid var(--line); padding:20px; display:flex; flex-direction:column; gap:18px;}
+  main{padding:20px; display:flex; flex-direction:column; gap:16px;}
+
+  .ctrl-label{font-size:11px; text-transform:uppercase; letter-spacing:0.1em; color:var(--text-muted); margin-bottom:6px; display:block;}
+  select, input[type=number]{
+    width:100%; background:var(--panel-2); border:1px solid var(--line); color:var(--text);
+    padding:8px; font-family:'IBM Plex Mono',monospace; font-size:13px; border-radius:2px;
+  }
+  input[type=range]{width:100%; accent-color:var(--amber);}
+  .slider-val{font-family:'IBM Plex Mono',monospace; color:var(--amber); font-size:13px;}
+
+  .toggle-row{display:flex; border:1px solid var(--line); border-radius:2px; overflow:hidden;}
+  .toggle-row button{
+    flex:1; background:var(--panel-2); color:var(--text-muted); border:none; padding:8px;
+    font-family:'IBM Plex Mono',monospace; font-size:12px; cursor:pointer;
+  }
+  .toggle-row button.active{background:var(--amber); color:#1a1200; font-weight:600;}
+
+  .btn{
+    width:100%; padding:10px; background:var(--panel-2); color:var(--text); border:1px solid var(--line);
+    font-family:'IBM Plex Mono',monospace; font-size:12px; letter-spacing:0.05em; cursor:pointer; border-radius:2px;
+    text-transform:uppercase;
+  }
+  .btn:hover{border-color:var(--amber); color:var(--amber);}
+  .btn.primary{background:var(--amber); color:#1a1200; border-color:var(--amber); font-weight:600;}
+  .btn.primary:hover{opacity:0.9; color:#1a1200;}
+  .btn.live.on{background:var(--red); border-color:var(--red); color:#fff;}
+  .btn.danger{border-color:var(--red); color:var(--red);}
+
+  /* ---- Modules (HUD cards) ---- */
+  .module{
+    position:relative; background:var(--panel); border:1px solid var(--line); padding:16px; border-radius:2px;
+  }
+  .module::before, .module::after{
+    content:''; position:absolute; width:10px; height:10px; border-top:2px solid var(--amber-dim); border-left:2px solid var(--amber-dim);
+    top:-1px; left:-1px;
+  }
+  .module::after{ top:auto; left:auto; bottom:-1px; right:-1px; border-top:none; border-left:none; border-bottom:2px solid var(--amber-dim); border-right:2px solid var(--amber-dim);}
+  .module-title{font-size:10px; text-transform:uppercase; letter-spacing:0.12em; color:var(--text-muted); margin-bottom:8px;}
+
+  .readout-grid{display:grid; grid-template-columns:repeat(5,1fr); gap:12px;}
+  .readout-val{font-family:'Space Mono',monospace; font-size:26px; color:var(--amber); line-height:1.1;}
+  .readout-val.small{font-size:16px;}
+  .readout-unit{font-size:11px; color:var(--text-muted); margin-top:2px;}
+  .readout-val.alert{color:var(--red);}
+
+  #alertbar{display:none; padding:10px 16px; border:1px solid var(--red); background:rgba(255,76,76,0.08); color:var(--red); font-family:'IBM Plex Mono',monospace; font-size:12px; border-radius:2px;}
+  #alertbar.show{display:block;}
+
+  .charts-grid{display:grid; grid-template-columns:1fr 1fr; gap:16px;}
+  .chart-wrap{position:relative; height:180px;}
+
+  .lower-grid{display:grid; grid-template-columns:1fr 1fr; gap:16px;}
+  #scope{display:block; width:100%; height:260px; background:#060a0e; border-radius:2px;}
+  #map{height:260px; border-radius:2px;}
+
+  .linkstats{display:grid; grid-template-columns:repeat(4,1fr); gap:12px;}
+  .linkstats .readout-val{font-size:18px;}
+
+  table{width:100%; border-collapse:collapse; font-family:'IBM Plex Mono',monospace; font-size:11px;}
+  th{text-align:left; color:var(--text-muted); font-weight:500; padding:6px 8px; border-bottom:1px solid var(--line); text-transform:uppercase; font-size:10px;}
+  td{padding:5px 8px; border-bottom:1px solid var(--line); color:var(--text);}
+  tr.crc-fail td{color:var(--red);}
+  .log-scroll{max-height:220px; overflow-y:auto; border:1px solid var(--line); border-radius:2px;}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>GROUND STATION <span id="sat-title">// SAT-1</span></h1>
+  <div style="display:flex; align-items:center; gap:20px;">
+    <div id="conn"><span class="status-dot" id="conn-dot"></span><span id="conn-text">CONNECTING</span></div>
+    <div id="clock" class="mono">--:--:--</div>
+  </div>
+</header>
+
+<div class="layout">
+  <aside>
+    <div>
+      <span class="ctrl-label">Satellite ID</span>
+      <input type="number" id="sat-id" value="1" min="0" max="255">
+    </div>
+
+    <div>
+      <span class="ctrl-label">Modulation</span>
+      <div class="toggle-row">
+        <button id="mod-bpsk" class="active">BPSK</button>
+        <button id="mod-qpsk">QPSK</button>
+      </div>
+    </div>
+
+    <div>
+      <span class="ctrl-label">Eb/N0 <span class="slider-val" id="snr-val">8.0</span> dB</span>
+      <input type="range" id="snr" min="-2" max="15" step="0.5" value="8">
+    </div>
+
+    <div>
+      <span class="ctrl-label">Packets / update <span class="slider-val" id="batch-val">5</span></span>
+      <input type="range" id="batch" min="1" max="20" step="1" value="5">
+    </div>
+
+    <button class="btn primary" id="run-btn">▶ Run batch</button>
+    <button class="btn live" id="live-btn">◉ Live mode: OFF</button>
+
+    <div id="interval-wrap" style="display:none;">
+      <span class="ctrl-label">Refresh interval <span class="slider-val" id="interval-val">1.0</span> s</span>
+      <input type="range" id="interval" min="0.5" max="5" step="0.5" value="1">
+    </div>
+
+    <button class="btn danger" id="reset-btn">⟲ Reset</button>
+    <button class="btn" id="export-btn">⬇ Export CSV</button>
+  </aside>
+
+  <main>
+    <div id="alertbar"></div>
+
+    <div class="module">
+      <div class="module-title">Live Satellite Health</div>
+      <div class="readout-grid">
+        <div><div class="readout-val" id="v-batt">--</div><div class="readout-unit">Battery %</div></div>
+        <div><div class="readout-val" id="v-temp">--</div><div class="readout-unit">Temp °C</div></div>
+        <div><div class="readout-val" id="v-volt">--</div><div class="readout-unit">Voltage mV</div></div>
+        <div><div class="readout-val" id="v-sig">--</div><div class="readout-unit">Signal dBm</div></div>
+        <div><div class="readout-val small" id="v-status">IDLE</div><div class="readout-unit">Status</div></div>
+      </div>
+    </div>
+
+    <div class="module">
+      <div class="module-title">Link Quality</div>
+      <div class="linkstats">
+        <div><div class="readout-val" id="l-total">0</div><div class="readout-unit">Packets sent</div></div>
+        <div><div class="readout-val" id="l-pass">0 / 0</div><div class="readout-unit">CRC pass / fail</div></div>
+        <div><div class="readout-val" id="l-loss">0.0%</div><div class="readout-unit">Packet loss</div></div>
+        <div><div class="readout-val" id="l-ber">0.0e+0</div><div class="readout-unit">Bit error rate</div></div>
+      </div>
+    </div>
+
+    <div class="charts-grid">
+      <div class="module"><div class="module-title">Battery (%)</div><div class="chart-wrap"><canvas id="chart-batt" role="img" aria-label="Battery percentage over packet sequence"></canvas></div></div>
+      <div class="module"><div class="module-title">Voltage (mV)</div><div class="chart-wrap"><canvas id="chart-volt" role="img" aria-label="Bus voltage over packet sequence"></canvas></div></div>
+      <div class="module"><div class="module-title">Temperature (°C)</div><div class="chart-wrap"><canvas id="chart-temp" role="img" aria-label="Temperature over packet sequence"></canvas></div></div>
+      <div class="module"><div class="module-title">Signal (dBm)</div><div class="chart-wrap"><canvas id="chart-sig" role="img" aria-label="Signal strength over packet sequence"></canvas></div></div>
+    </div>
+
+    <div class="lower-grid">
+      <div class="module">
+        <div class="module-title">RX Constellation Scope</div>
+        <canvas id="scope"></canvas>
+      </div>
+      <div class="module">
+        <div class="module-title">Ground Track</div>
+        <div id="map"></div>
+      </div>
+    </div>
+
+    <div class="module">
+      <div class="module-title">Telemetry Log</div>
+      <div class="log-scroll">
+        <table>
+          <thead><tr><th>Seq</th><th>Batt</th><th>Temp</th><th>Volt</th><th>Sig</th><th>Flags</th></tr></thead>
+          <tbody id="log-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+const API = 'http://localhost:5000/api';
+let modType = 'bpsk';
+let liveMode = false;
+let liveTimer = null;
+let map, mapTrail, mapMarker;
+let scopeHistory = []; // for phosphor trail
+
+// ---- Clock ----
+function tickClock(){
+  document.getElementById('clock').textContent = new Date().toISOString().substr(11,8) + ' UTC';
+}
+setInterval(tickClock, 1000); tickClock();
+
+// ---- Controls wiring ----
+document.getElementById('sat-id').addEventListener('input', e => {
+  document.getElementById('sat-title').textContent = '// SAT-' + (e.target.value || '1');
+});
+document.getElementById('mod-bpsk').addEventListener('click', () => setMod('bpsk'));
+document.getElementById('mod-qpsk').addEventListener('click', () => setMod('qpsk'));
+function setMod(m){
+  modType = m;
+  document.getElementById('mod-bpsk').classList.toggle('active', m==='bpsk');
+  document.getElementById('mod-qpsk').classList.toggle('active', m==='qpsk');
+}
+
+const snrEl = document.getElementById('snr');
+snrEl.addEventListener('input', () => document.getElementById('snr-val').textContent = parseFloat(snrEl.value).toFixed(1));
+
+const batchEl = document.getElementById('batch');
+batchEl.addEventListener('input', () => document.getElementById('batch-val').textContent = batchEl.value);
+
+const intervalEl = document.getElementById('interval');
+intervalEl.addEventListener('input', () => document.getElementById('interval-val').textContent = parseFloat(intervalEl.value).toFixed(1));
+
+document.getElementById('run-btn').addEventListener('click', () => runBatch());
+document.getElementById('reset-btn').addEventListener('click', () => resetAll());
+document.getElementById('export-btn').addEventListener('click', () => window.open(API + '/export', '_blank'));
+
+document.getElementById('live-btn').addEventListener('click', () => {
+  liveMode = !liveMode;
+  const btn = document.getElementById('live-btn');
+  btn.textContent = liveMode ? '◉ Live mode: ON' : '◉ Live mode: OFF';
+  btn.classList.toggle('on', liveMode);
+  document.getElementById('interval-wrap').style.display = liveMode ? 'block' : 'none';
+  if(liveMode){ liveLoop(); } else if(liveTimer){ clearTimeout(liveTimer); }
+});
+
+function liveLoop(){
+  runBatch().finally(() => {
+    if(liveMode){
+      liveTimer = setTimeout(liveLoop, parseFloat(intervalEl.value) * 1000);
+    }
+  });
+}
+
+// ---- Charts ----
+function makeChart(ctx, color){
+  return new Chart(ctx, {
+    type: 'line',
+    data: { labels: [], datasets: [{ data: [], borderColor: color, backgroundColor: 'transparent', borderWidth: 2, pointRadius: 0, tension: 0.25 }] },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display:false } },
+      scales: {
+        x: { display:false },
+        y: { grid:{ color:'#232E3D' }, ticks:{ color:'#7A8290', font:{ size:10 } } }
+      }
+    }
+  });
+}
+const chartBatt = makeChart(document.getElementById('chart-batt'), '#FFB000');
+const chartVolt = makeChart(document.getElementById('chart-volt'), '#4FD1C5');
+const chartTemp = makeChart(document.getElementById('chart-temp'), '#FF4C4C');
+const chartSig  = makeChart(document.getElementById('chart-sig'),  '#4FD1C5');
+
+function pushChart(chart, seq, val){
+  chart.data.labels.push(seq);
+  chart.data.datasets[0].data.push(val);
+  if(chart.data.labels.length > 60){ chart.data.labels.shift(); chart.data.datasets[0].data.shift(); }
+  chart.update('none');
+}
+
+// ---- Map ----
+function initMap(){
+  map = L.map('map', { zoomControl:false, attributionControl:false }).setView([20,78], 2);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom:8 }).addTo(map);
+  mapTrail = L.polyline([], { color:'#FFB000', weight:2 }).addTo(map);
+  mapMarker = L.circleMarker([20,78], { radius:6, color:'#4FD1C5', fillColor:'#4FD1C5', fillOpacity:1 }).addTo(map);
+}
+initMap();
+
+function updateMap(lat, lon){
+  const latlng = [lat, lon];
+  mapTrail.addLatLng(latlng);
+  mapMarker.setLatLng(latlng);
+  map.panTo(latlng, { animate:true });
+}
+
+// ---- Constellation scope ----
+const scopeCanvas = document.getElementById('scope');
+function resizeScope(){
+  scopeCanvas.width = scopeCanvas.clientWidth * devicePixelRatio;
+  scopeCanvas.height = scopeCanvas.clientHeight * devicePixelRatio;
+}
+window.addEventListener('resize', resizeScope);
+resizeScope();
+
+function drawScope(symbols){
+  const ctx = scopeCanvas.getContext('2d');
+  const w = scopeCanvas.width, h = scopeCanvas.height;
+  const cx = w/2, cy = h/2, r = Math.min(w,h)/2 - 10*devicePixelRatio;
+
+  scopeHistory.push(symbols);
+  if(scopeHistory.length > 6) scopeHistory.shift();
+
+  ctx.fillStyle = 'rgba(6,10,14,0.35)';
+  ctx.fillRect(0,0,w,h);
+
+  ctx.strokeStyle = '#1c2733';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(cx,cy,r,0,2*Math.PI); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx-r,cy); ctx.lineTo(cx+r,cy); ctx.moveTo(cx,cy-r); ctx.lineTo(cx,cy+r); ctx.stroke();
+
+  scopeHistory.forEach((frame, fi) => {
+    const alpha = 0.15 + 0.7 * ((fi+1)/scopeHistory.length);
+    ctx.fillStyle = `rgba(255,176,0,${alpha})`;
+    frame.forEach(pt => {
+      const x = cx + pt.i * r * 0.85;
+      const y = cy - pt.q * r * 0.85;
+      ctx.beginPath(); ctx.arc(x,y,2.5*devicePixelRatio,0,2*Math.PI); ctx.fill();
+    });
+  });
+}
+
+// ---- API calls ----
+async function checkConn(){
+  try{
+    const res = await fetch(API + '/health');
+    if(res.ok){
+      document.getElementById('conn-dot').classList.add('ok');
+      document.getElementById('conn-text').textContent = 'LINK OK';
+    }
+  }catch(e){
+    document.getElementById('conn-dot').classList.remove('ok');
+    document.getElementById('conn-text').textContent = 'NO LINK';
+  }
+}
+checkConn(); setInterval(checkConn, 5000);
+
+async function runBatch(){
+  const body = {
+    sat_id: parseInt(document.getElementById('sat-id').value || '1'),
+    mod: modType,
+    snr: parseFloat(snrEl.value),
+    n: parseInt(batchEl.value)
+  };
+  try{
+    const res = await fetch(API + '/run_batch', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    renderState(data, true);
+  }catch(e){
+    document.getElementById('conn-text').textContent = 'NO LINK';
+    document.getElementById('conn-dot').classList.remove('ok');
+  }
+}
+
+async function resetAll(){
+  liveMode = false;
+  document.getElementById('live-btn').textContent = '◉ Live mode: OFF';
+  document.getElementById('live-btn').classList.remove('on');
+  document.getElementById('interval-wrap').style.display = 'none';
+  if(liveTimer) clearTimeout(liveTimer);
+
+  const res = await fetch(API + '/reset', { method:'POST' });
+  const data = await res.json();
+  [chartBatt, chartVolt, chartTemp, chartSig].forEach(c => { c.data.labels=[]; c.data.datasets[0].data=[]; c.update('none'); });
+  document.getElementById('log-body').innerHTML = '';
+  document.getElementById('alertbar').classList.remove('show');
+  scopeHistory = [];
+  renderState(data, false);
+}
+
+function renderState(data, appendNew){
+  document.getElementById('l-total').textContent = data.packets_total;
+  document.getElementById('l-pass').textContent = data.crc_pass + ' / ' + data.crc_fail;
+  document.getElementById('l-loss').textContent = data.packet_loss_pct.toFixed(1) + '%';
+  document.getElementById('l-ber').textContent = data.ber.toExponential(2);
+
+  if(data.symbols && data.symbols.length){ drawScope(data.symbols); }
+
+  const okRows = data.log.filter(r => r.crc_ok);
+  const latest = okRows.length ? okRows[okRows.length-1] : null;
+
+  if(latest){
+    document.getElementById('v-batt').textContent = latest.battery_pct;
+    document.getElementById('v-temp').textContent = latest.temperature_c.toFixed(1);
+    document.getElementById('v-volt').textContent = latest.voltage_mv;
+    document.getElementById('v-sig').textContent = latest.signal_dbm;
+    const flags = latest.flags.join(', ');
+    const statusEl = document.getElementById('v-status');
+    statusEl.textContent = flags;
+    statusEl.classList.toggle('alert', flags !== 'NOMINAL');
+
+    updateMap(latest.latitude, latest.longitude);
+
+    const alertbar = document.getElementById('alertbar');
+    if(flags !== 'NOMINAL'){
+      alertbar.textContent = '⚠ ' + flags.split(', ').join(' — ') + '  [SAT-' + document.getElementById('sat-id').value + ']';
+      alertbar.classList.add('show');
+    } else {
+      alertbar.classList.remove('show');
+    }
+  }
+
+  if(appendNew){
+    // only chart/log the packets that arrived in this batch
+    const newRows = data.log.slice(-parseInt(batchEl.value));
+    newRows.forEach(row => {
+      if(row.crc_ok){
+        pushChart(chartBatt, row.seq_num, row.battery_pct);
+        pushChart(chartVolt, row.seq_num, row.voltage_mv);
+        pushChart(chartTemp, row.seq_num, row.temperature_c);
+        pushChart(chartSig, row.seq_num, row.signal_dbm);
+      }
+      addLogRow(row);
+    });
+  }
+}
+
+function addLogRow(row){
+  const tbody = document.getElementById('log-body');
+  const tr = document.createElement('tr');
+  if(!row.crc_ok) tr.classList.add('crc-fail');
+  tr.innerHTML = `
+    <td>${row.seq_num}</td>
+    <td>${row.crc_ok ? row.battery_pct+'%' : '--'}</td>
+    <td>${row.crc_ok ? row.temperature_c.toFixed(1)+'C' : '--'}</td>
+    <td>${row.crc_ok ? row.voltage_mv+'mV' : '--'}</td>
+    <td>${row.crc_ok ? row.signal_dbm+'dBm' : '--'}</td>
+    <td>${row.flags.join(', ')}</td>
+  `;
+  tbody.appendChild(tr);
+  tbody.parentElement.parentElement.scrollTop = tbody.parentElement.parentElement.scrollHeight;
+  while(tbody.children.length > 100){ tbody.removeChild(tbody.firstChild); }
+}
+</script>
+
+</body>
+</html>
